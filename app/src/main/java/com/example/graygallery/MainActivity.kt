@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.example.graygallery.ui.theme.MyFileProviderTheme
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +96,7 @@ fun DashboardScreen(
     val images by viewModel.images.observeAsState(emptyList())
     val notificationText by viewModel.notificationText.observeAsState()
     val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
     var cameraImageUri by remember { mutableStateOf<Uri?>(null) }
 
     val takePictureLauncher = rememberLauncherForActivityResult(
@@ -113,11 +116,11 @@ fun DashboardScreen(
         }
     }
 
-    LaunchedEffect(notificationText) {
-        val message = notificationText
-        if (!message.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(message)
-            viewModel.clearNotification()
+    LaunchedEffect(notificationText?.id) {
+        val message = notificationText ?: return@LaunchedEffect
+        viewModel.clearNotification(message.id)
+        snackbarScope.launch {
+            snackbarHostState.showSnackbar(message.text)
         }
     }
 

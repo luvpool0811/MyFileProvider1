@@ -8,14 +8,21 @@ import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import java.io.File
 import java.net.URL
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
+
+data class SnackbarMessage(
+    val id: Long,
+    val text: String,
+)
 
 class AppViewModel : ViewModel() {
     private val _images = MutableLiveData<List<Uri>>(emptyList())
     val images: LiveData<List<Uri>> = _images
 
-    private val _notificationText = MutableLiveData<String?>()
-    val notificationText: LiveData<String?> = _notificationText
+    private val notificationId = AtomicLong()
+    private val _notificationText = MutableLiveData<SnackbarMessage?>()
+    val notificationText: LiveData<SnackbarMessage?> = _notificationText
 
     fun createImageUri(context: Context): Uri? {
         return runCatching {
@@ -26,13 +33,13 @@ class AppViewModel : ViewModel() {
                 imageFile
             )
         }.onFailure {
-            _notificationText.value = "Failed to create image file"
+            showNotification("Failed to create image file")
         }.getOrNull()
     }
 
     fun addTakenPicture(uri: Uri) {
         addImage(uri)
-        _notificationText.value = "Picture saved"
+        showNotification("Picture saved")
     }
 
     fun saveSelectedPicture(context: Context, uri: Uri) {
@@ -47,9 +54,9 @@ class AppViewModel : ViewModel() {
             Uri.fromFile(imageFile)
         }.onSuccess { savedUri ->
             addImage(savedUri)
-            _notificationText.value = "Selected picture saved"
+            showNotification("Selected picture saved")
         }.onFailure {
-            _notificationText.value = "Failed to save selected picture"
+            showNotification("Failed to save selected picture")
         }
     }
 
@@ -65,28 +72,36 @@ class AppViewModel : ViewModel() {
                 Uri.fromFile(imageFile)
             }.onSuccess { savedUri ->
                 addImageFromBackground(savedUri)
-                _notificationText.postValue("Random image saved")
+                postNotification("Random image saved")
             }.onFailure {
-                _notificationText.postValue("Failed to save random image")
+                postNotification("Failed to save random image")
             }
         }
     }
 
     fun clearFile(context: Context) {
-        runCatching {
-            imageDirectory(context).listFiles()?.forEach { file ->
-                file.delete()
+        val files = imageDirectory(context).listFiles().orEmpty()
+        _images.value = emptyList()
+
+        thread {
+            runCatching {
+                files.forEach { file ->
+                    if (file.exists()) {
+                        file.delete()
+                    }
+                }
+            }.onSuccess {
+                postNotification("Images cleared")
+            }.onFailure {
+                postNotification("Failed to clear images")
             }
-        }.onSuccess {
-            _images.value = emptyList()
-            _notificationText.value = "Images cleared"
-        }.onFailure {
-            _notificationText.value = "Failed to clear images"
         }
     }
 
-    fun clearNotification() {
-        _notificationText.value = null
+    fun clearNotification(id: Long) {
+        if (_notificationText.value?.id == id) {
+            _notificationText.value = null
+        }
     }
 
     private fun addImage(uri: Uri) {
@@ -95,6 +110,22 @@ class AppViewModel : ViewModel() {
 
     private fun addImageFromBackground(uri: Uri) {
         _images.postValue(_images.value.orEmpty() + uri)
+    }
+
+    private fun showNotification(text: String) {
+        _notificationText.value = SnackbarMessage(
+            id = notificationId.incrementAndGet(),
+            text = text,
+        )
+    }
+
+    private fun postNotification(text: String) {
+        _notificationText.postValue(
+            SnackbarMessage(
+                id = notificationId.incrementAndGet(),
+                text = text,
+            )
+        )
     }
 
     private fun createImageFile(context: Context): File {
